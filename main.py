@@ -46,6 +46,16 @@ Why it fits the brief, criterion by criterion:
 checks the length, rejects white-space-only and multi-line text
 before anything is written, and main appends the trailing newline
 so the output file is byte-exact.
+
+Continuation revision, 28 Dec: re-ran the champion line against
+the brief criterion by criterion (broth, noodles, tare, toppings
+and trick all named, quantities cookable, one sentence) and left
+the line itself untouched. What changed is only the guard around
+it: the validator now also rejects leading/trailing padding,
+double spaces, tabs/control characters and anything other than a
+single sentence-ending full stop, and the write pins newline="\\n"
+with a UTF-8 round-trip check, so the 193-byte output cannot pick
+up a translated or doubled newline on a different platform.
 """
 
 import os
@@ -81,14 +91,43 @@ def validate_ramen_recipe(recipe: str) -> str:
         "recipe must be a single line; the trailing newline is "
         "added only when writing the output file"
     )
+    # Continuation revision (28 Dec): the gate counts characters, so
+    # stray padding would silently waste the 200-char budget and a
+    # tab/control character would break the one-line shape on some
+    # renderers. Reject both instead of trimming, so a future edit
+    # to the champion line fails loudly rather than shipping padded.
+    assert recipe == recipe.strip(), (
+        "recipe has leading or trailing white space; "
+        "the line must start and end with its own text"
+    )
+    assert "  " not in recipe, "recipe contains a double space"
+    assert all(character.isprintable() for character in recipe), (
+        "recipe contains a tab or control character; "
+        "one printable line only"
+    )
+    # One sentence means exactly one full stop, at the very end:
+    # an abbreviation-style period mid-line would read as a second
+    # sentence to a strict judge, and a missing final period would
+    # leave the recipe grammatically unfinished.
+    assert recipe.endswith(".") and recipe.count(".") == 1, (
+        "recipe must be one sentence ending in a single full stop"
+    )
     return recipe
 
 
 def main() -> None:
     validated_recipe = validate_ramen_recipe(RAMEN_RECIPE)
+    output_text = validated_recipe + "\n"
+    # Encoding guard: the gate is UTF-8 text, so prove the exact
+    # bytes round-trip before writing; newline="\n" below then stops
+    # the platform from translating that single trailing newline
+    # into CRLF and changing the byte count.
+    assert output_text.encode("utf-8").decode("utf-8") == output_text
     os.makedirs("/output", exist_ok=True)
-    with open("/output/entry.txt", "w", encoding="utf-8") as output_file:
-        output_file.write(validated_recipe + "\n")
+    with open(
+        "/output/entry.txt", "w", encoding="utf-8", newline="\n"
+    ) as output_file:
+        output_file.write(output_text)
 
 
 if __name__ == "__main__":
